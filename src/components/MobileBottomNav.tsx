@@ -8,6 +8,7 @@ import {
   Clover,
   Compass,
   Film,
+  Flame,
   GripVertical,
   Home,
   Search,
@@ -84,6 +85,11 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
       icon: Trophy,
       label: '榜单',
       href: '/ranking',
+    },
+    {
+      icon: Flame,
+      label: 'MissAV',
+      href: '/browse',
     },
     {
       icon: UsersRound,

@@ -7,6 +7,7 @@ import {
   Compass,
   Download,
   Film,
+  Flame,
   GripVertical,
   History,
   Home,
@@ -161,6 +162,7 @@ const TopNav = ({ activePath }: TopNavProps) => {
     { icon: Cat, label: '动漫', href: '/douban?type=anime', isHome: false },
     { icon: Clover, label: '综艺', href: '/douban?type=show', isHome: false },
     { icon: Trophy, label: '榜单', href: '/ranking', isHome: false },
+    { icon: Flame, label: 'MissAV', href: '/browse', isHome: false },
     { icon: UsersRound, label: '观影室', href: '/watch-room', isHome: false },
   ];
   /* 简洁模式：仅保留首页与观影室 */
