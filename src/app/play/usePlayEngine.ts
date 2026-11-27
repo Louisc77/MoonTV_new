@@ -1351,6 +1351,44 @@ export function usePlayEngine() {
       let allResults: SearchResult[] = [];
       let hasInitialized = false; // 标记是否已经初始化过播放数据
 
+      const fetchDirectDetail = async (): Promise<SearchResult | null> => {
+        if (!currentSource || !currentId) return null;
+        try {
+          const detailRes = await fetch(
+            `/api/detail?source=${encodeURIComponent(
+              currentSource
+            )}&id=${encodeURIComponent(currentId)}`
+          );
+          if (!detailRes.ok) return null;
+          const directDetail = (await detailRes.json()) as SearchResult;
+          if (
+            directDetail &&
+            Array.isArray(directDetail.episodes) &&
+            directDetail.episodes.length > 0
+          ) {
+            return directDetail;
+          }
+        } catch (err) {
+          console.warn('直接获取详情失败:', err);
+        }
+        return null;
+      };
+
+      // 指定了 source + id 且未开启「自动优选」时，先走 /api/detail 直取详情（秒开且不受标题截断影响）
+      if (currentSource && currentId && !enablePreferBestSourceFromStorage) {
+        const directDetail = await fetchDirectDetail();
+        if (directDetail) {
+          detailData = directDetail;
+          setAvailableSources([directDetail]);
+          setSourceSearchLoading(false);
+          initDetail(directDetail);
+          hasInitialized = true;
+          if (currentSource === 'm_vod') {
+            return;
+          }
+        }
+      }
+
       await fetchSourcesData(videoTitle || searchTitle, (newResults) => {
         allResults = [...allResults, ...newResults];
 
@@ -1371,7 +1409,13 @@ export function usePlayEngine() {
         }
       });
 
-      // 流式搜索结束：如果目标源没找到，就 fallback
+      // 流式搜索结束：如果目标源没找到，先尝试 /api/detail 兜底，再 fallback 其他源
+      if (!detailData && currentSource && currentId) {
+        detailData = await fetchDirectDetail();
+        if (detailData) {
+          setAvailableSources([detailData]);
+        }
+      }
       if (!detailData && allResults.length > 0) {
         detailData = allResults[0];
       }
