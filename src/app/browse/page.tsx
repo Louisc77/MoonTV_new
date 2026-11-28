@@ -1,4 +1,4 @@
-/* eslint-disable no-console, react-hooks/exhaustive-deps */
+/* eslint-disable no-console */
 
 'use client';
 
@@ -42,15 +42,13 @@ function BrowseClient() {
   const [items, setItems] = useState<BrowseItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
-  const [currentPage, setCurrentPage] = useState<number>(1);
   const [hasMore, setHasMore] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string>('');
-  const loadingRef = useRef<HTMLDivElement | null>(null);
-  const activeCatRef = useRef<string>(activeCategory);
 
-  useEffect(() => {
-    activeCatRef.current = activeCategory;
-  }, [activeCategory]);
+  const loadingRef = useRef<HTMLDivElement | null>(null);
+  const requestGenRef = useRef<number>(0);
+  const pageRef = useRef<number>(1);
+  const loadingMoreLockRef = useRef<boolean>(false);
 
   const fetchPage = useCallback(async (category: string, page: number) => {
     const res = await fetch(
@@ -72,15 +70,18 @@ function BrowseClient() {
 
   const loadInitial = useCallback(
     async (category: string) => {
+      const gen = ++requestGenRef.current;
+      loadingMoreLockRef.current = false;
+      pageRef.current = 1;
       setLoading(true);
+      setIsLoadingMore(false);
       setErrorMsg('');
       setItems([]);
-      setCurrentPage(1);
       setHasMore(true);
 
       try {
         const data = await fetchPage(category, 1);
-        if (activeCatRef.current !== category) return;
+        if (requestGenRef.current !== gen) return;
         if (Array.isArray(data.categories) && data.categories.length > 0) {
           setCategories(data.categories);
         }
@@ -89,12 +90,12 @@ function BrowseClient() {
           data.items.length > 0 && (data.page || 1) < (data.pagecount || 1)
         );
       } catch (err) {
-        if (activeCatRef.current !== category) return;
+        if (requestGenRef.current !== gen) return;
         console.error('加载 MissAV 分类失败:', err);
         setErrorMsg(err instanceof Error ? err.message : '加载失败');
         setHasMore(false);
       } finally {
-        if (activeCatRef.current === category) {
+        if (requestGenRef.current === gen) {
           setLoading(false);
         }
       }
@@ -106,37 +107,37 @@ function BrowseClient() {
     void loadInitial(activeCategory);
   }, [activeCategory, loadInitial]);
 
-  useEffect(() => {
-    if (currentPage <= 1) return;
-    let cancelled = false;
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMoreLockRef.current || !hasMore) return;
+    const gen = requestGenRef.current;
+    const nextPage = pageRef.current + 1;
+    loadingMoreLockRef.current = true;
+    setIsLoadingMore(true);
 
-    void (async () => {
-      setIsLoadingMore(true);
-      try {
-        const data = await fetchPage(activeCategory, currentPage);
-        if (cancelled || activeCatRef.current !== activeCategory) return;
-        setItems((prev) => {
-          const seen = new Set(prev.map((x) => x.id));
-          const next = data.items.filter((x) => !seen.has(x.id));
-          return [...prev, ...next];
-        });
-        setHasMore(
-          data.items.length > 0 &&
-            (data.page || currentPage) < (data.pagecount || currentPage)
-        );
-      } catch (err) {
+    try {
+      const data = await fetchPage(activeCategory, nextPage);
+      if (requestGenRef.current !== gen) return;
+      pageRef.current = nextPage;
+      setItems((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        const next = data.items.filter((x) => !seen.has(x.id));
+        return [...prev, ...next];
+      });
+      setHasMore(
+        data.items.length > 0 &&
+          (data.page || nextPage) < (data.pagecount || nextPage)
+      );
+    } catch (err) {
+      if (requestGenRef.current === gen) {
         console.error('加载更多失败:', err);
-      } finally {
-        if (!cancelled) {
-          setIsLoadingMore(false);
-        }
       }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [currentPage, activeCategory, fetchPage]);
+    } finally {
+      if (requestGenRef.current === gen) {
+        loadingMoreLockRef.current = false;
+        setIsLoadingMore(false);
+      }
+    }
+  }, [activeCategory, fetchPage, hasMore, loading]);
 
   useEffect(() => {
     if (!hasMore || isLoadingMore || loading) return;
@@ -145,15 +146,15 @@ function BrowseClient() {
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasMore && !isLoadingMore) {
-          setCurrentPage((prev) => prev + 1);
+        if (entries[0].isIntersecting) {
+          void loadMore();
         }
       },
-      { threshold: 0.1 }
+      { rootMargin: '200px', threshold: 0.01 }
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasMore, isLoadingMore, loading]);
+  }, [hasMore, isLoadingMore, loading, items.length, loadMore]);
 
   return (
     <PageLayout activePath='/browse'>
@@ -216,20 +217,21 @@ function BrowseClient() {
           </div>
 
           {hasMore && !loading && (
-            <div ref={loadingRef} className='flex justify-center py-8'>
+            <div ref={loadingRef} className='mt-12 flex justify-center py-8'>
               {isLoadingMore ? (
                 <div className='flex items-center gap-2'>
                   <div className='h-6 w-6 animate-spin rounded-full border-b-2 border-green-500' />
                   <span className='text-gray-600 dark:text-gray-400'>
-                    加载中...
+                    載入更多中...
                   </span>
                 </div>
               ) : (
                 <button
-                  onClick={() => setCurrentPage((prev) => prev + 1)}
-                  className='rounded-full bg-gray-200/80 px-5 py-2 text-sm text-gray-700 hover:bg-gray-300/80 dark:bg-gray-700 dark:text-gray-200'
+                  type='button'
+                  onClick={() => void loadMore()}
+                  className='rounded-full bg-gray-200/80 px-6 py-2 text-sm font-medium text-gray-700 hover:bg-gray-300/80 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600'
                 >
-                  加载更多
+                  載入更多（目前 {items.length} 部）
                 </button>
               )}
             </div>
